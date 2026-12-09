@@ -1,0 +1,2 @@
+numpy==2.2.2
+py-arkworks-bls12381==0.5.0
