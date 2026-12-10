@@ -1,9 +1,4 @@
-"""MB-tree benchmark core (Li et al., SIGMOD 2006, Sections 3.2 and 4.2).
-In-memory B+ topology, domain-separated SHA-256 hashes, digest-valued records,
-root signatures and unified verification objects. Reproducible benchmark only:
-1024-bit RSA with deterministic test keys is NOT suitable for real data.
-Only load trusted local pickle snapshots. No disk-page I/O cost model is claimed.
-"""
+
 import argparse, csv, gc, hashlib, json, os, pickle, random, shutil, socket, statistics as st, sys, tempfile, time
 from bisect import bisect_left, bisect_right
 from collections import Counter
@@ -12,8 +7,6 @@ from types import SimpleNamespace
 from time import perf_counter_ns
 clock = time.perf_counter_ns
 
-
-# Original hashing.py (SHA-256 776bf6281d8ada6803b196d9310f16e83acb8864313053dbb253c61bbfa9f67f)
 HASH_SIZE = 32
 
 RECORD_TAG = b"\x00"
@@ -26,13 +19,6 @@ def H(data):
     return hashlib.sha256(data).digest()
 
 def encode_record(key, value):
-    """Turn a record into bytes, the same way every time.
-
-    key:   written as decimal text (353 -> "353", -5 -> "-5"), with its length in front
-    value: UTF-8 text, with its length in front
-    The lengths make the bytes unambiguous: two different records never give the
-    same bytes (without them, (1, "23") and (12, "3") would both be "123").
-    """
     k = str(key).encode("utf-8")
     v = value.encode("utf-8")
     return len(k).to_bytes(4, "big") + k + len(v).to_bytes(4, "big") + v
@@ -45,7 +31,7 @@ def node_hash(entry_hashes):
     """h = H(0x01 | h_1 | h_2 | ... | h_n)"""
     return H(NODE_TAG + b"".join(entry_hashes))
 
-# Original signature.py (SHA-256 052a5849ced889f93974d97dca2d994139854b87ce01504b301c7b3dcd7ce274)
+
 KEY_BITS = 1024
 
 PUBLIC_EXPONENT = 65537
@@ -135,7 +121,7 @@ def owner_key(experiment_seed, bits=KEY_BITS):
     """The same owner key in every worker and every run (generated outside all timers)."""
     return OwnerKey(experiment_seed + KEY_SEED_OFFSET, bits)
 
-# Original mbtree.py (SHA-256 3a26bb3a7b0abf99b0aedda012dd93204330f60ae7087443c0d8c7cf2b5828f9)
+
 class Leaf:
     """Up to `fanout` records, sorted by key, plus a link to the next leaf."""
 
@@ -241,8 +227,6 @@ class MBTree:
         i = bisect_left(leaf.keys, key)
         if i > 0:
             return leaf.keys[i - 1]
-        # Everything in this leaf is >= key: go up until I can step one child
-        # to the left, then down that subtree's right edge to its last key.
         for node, j in reversed(path):
             if j > 0:
                 child = node.children[j - 1]
@@ -296,7 +280,7 @@ class MBTree:
         if found is not None:
             raise KeyError(f"key {key} already exists")
 
-        h = record_hash(key, value)  # the only record hashed on insert (before any change)
+        h = record_hash(key, value)  
         path, leaf = self._descend(key)
         i = bisect_left(leaf.keys, key)
         leaf.keys.insert(i, key)
@@ -304,10 +288,10 @@ class MBTree:
         leaf.hashes.insert(i, h)
         self.size += 1
 
-        changed = [leaf]  # every node whose contents changed, bottom-up
+        changed = [leaf]  
         node = leaf
         while self._overfull(node):
-            # Too full: split it and add the new right half to the parent.
+           
             if isinstance(node, Leaf):
                 signpost, right = self._split_leaf(node)
             else:
@@ -318,24 +302,24 @@ class MBTree:
                 parent.keys.insert(j, signpost)
                 parent.children.insert(j + 1, right)
             else:
-                # The root itself split: make a new root above the two halves.
+                
                 parent = Inner([signpost], [node, right])
                 self.root = parent
                 self.height += 1
             changed.append(parent)
             node = parent
 
-        # Nodes further up keep their shape, but something below them changed.
+        
         for node, _ in reversed(path):
             changed.append(node)
-        for node in changed:  # bottom-up, so children are ready before their parent
+        for node in changed: 
             self._rehash(node)
         self.root_hash = self.root.digest
         return proof
 
     def _overfull(self, node):
         if isinstance(node, Leaf):
-            return len(node.keys) > self.fanout  # paper-aligned leaf record capacity
+            return len(node.keys) > self.fanout 
         return len(node.children) > self.fanout
 
     def _split_leaf(self, leaf):
@@ -375,19 +359,6 @@ class MBTree:
     # ---------- authenticated reads (the server's side) ----------
 
     def read(self, key):
-        """Return (value, proof).
-
-        Key found: the proof lists, for every node from the leaf up to the root,
-        the hashes to the LEFT and to the RIGHT of the entry on the path:
-            [(left_hashes, right_hashes), ...]   (leaf first, root last)
-        The client hashes the record, puts it between left and right, hashes
-        that node, and repeats up to the root (see verify.py).
-
-        Key missing (README assumption 8): value is None and the proof is the range
-        proof for [key, key]. It shows the two neighbouring records, so it
-        proves the key is absent; a server cannot hide a record by just
-        saying "not found".
-        """
         path, leaf, i = self._locate(key)
         if i is None:
             records, proof = self.read_range(key, key)
@@ -415,9 +386,6 @@ class MBTree:
         return records, self._range_proof(self.root, first, last)
 
     def _range_proof(self, node, first, last):
-        """One node of a range proof. Entries lo..hi are shown: in a leaf the records
-        with first <= key <= last, in an inner node the children that the walks to
-        `first` and `last` pass through. Every other entry is replaced by its hash."""
         shown = []
         if isinstance(node, Leaf):
             lo = bisect_left(node.keys, first)
@@ -431,7 +399,7 @@ class MBTree:
                 shown.append(self._range_proof(node.children[i], first, last))
         return self._show_in_node(node, lo, hi, shown)
 
-    # ---------- one node: how it is hashed and shown (the EMB-tree changes these) ----------
+  
 
     def _rehash(self, node):
         """Recompute the node's hash from its entries."""
@@ -454,7 +422,7 @@ class MBTree:
         hashes = entry_hashes(node)
         return hashes[:lo] + shown + hashes[hi + 1:]
 
-    # ---------- inspection (used by tests and the demo) ----------
+  
 
     def levels(self):
         """The keys of every node, level by level: [[root keys], [next level...], ...]."""
@@ -469,7 +437,6 @@ class MBTree:
             nodes = below
         return out
 
-# Original mbtree_proofs.py (SHA-256 bff0e4cd1c1b89b264649d68de9f7e325a61413ae854ac73016a827d36342219)
 def extract_indices(vo):
 
     """Extract root-to-record path indices from the VO."""
@@ -557,8 +524,7 @@ def authenticate_proof(
 
                 hashes.append(entry)
 
-                # An authenticated but undisclosed entry
-                # or subtree exists at this position.
+               
 
                 sequence.append(None)
 
@@ -617,9 +583,6 @@ def authenticate_proof(
 
         if reconstructed_root != trusted_root:
             return None
-
-        # Verify indices independently reconstructed
-        # from the ordered authentication object.
 
         if authenticated_indices != proof["indices"]:
             return None
@@ -831,12 +794,9 @@ def compute_ordering(tree, key):
 
     if predecessor is None:
 
-        # The newly inserted key is the first record.
+       
 
         return build_proof(tree, key, key)
-
-    # Reveal exactly the immediate predecessor and
-    # the newly inserted record.
 
     return build_proof(
         tree,
@@ -867,8 +827,7 @@ def verify_ordering(
 
     if len(records) == 1:
 
-        # No predecessor: prove the new key is
-        # the first record in the tree.
+       
 
         return (
             records[0] == (key, value)
@@ -886,7 +845,7 @@ def verify_ordering(
         and authenticated["consecutive"]
     )
 
-# Original verify.py (SHA-256 8f192f51212552fa086bad3c38386a862e35c10cc81cc73d61ab3f9ae27132b7)
+
 def _is_hash(h):
     return isinstance(h, bytes) and len(h) == HASH_SIZE
 
@@ -903,14 +862,6 @@ def root_from_path(h, steps):
 HIDDEN = None
 
 def _rebuild(node, seq):
-    """Hash one node of a range proof (recursively).
-
-    Also appends what the client "sees" at the bottom of the tree to `seq`, in
-    key order: a (key, value) record, or HIDDEN for a hash that stands for
-    something not shown. EMPTY (an empty slot of an EMB-tree node) hides
-    nothing, so it is not added. A server cannot use EMPTY to hide a record:
-    the real hash is not EMPTY, so the root would change.
-    """
     if not isinstance(node, list):
         raise ValueError("a node must be a list")
     hashes = []
@@ -1244,9 +1195,6 @@ def insert_with_jsonl(tree, key, file_path):
 
     for node in changed:
 
-        # Original MB-Tree authentication function.
-        # Recompute from the ordered entry hashes.
-
         tree._rehash(node)
 
     tree.root_hash = tree.root.digest
@@ -1336,9 +1284,6 @@ def verify_point(key,value,proof,root,fanout,height):
     return (len(before)==1 or (not before and a['leftmost'])) and (len(after)==1 or (not after and a['rightmost']))
 
 def vo_bytes(proof,signature):
-    # Canonical size accounting: one-byte entry tags, uint32 node arities,
-    # length-prefixed records (existing encode_record), uint32 signature length.
-    # Path indices derive from nesting and are not separately transmitted.
     def size(node):
         return 5+sum(1+len(x) if isinstance(x,bytes) else 1+len(encode_record(*x)) if isinstance(x,tuple) else size(x) for x in node)
     return size(proof['vo'])+4+len(signature)+(1 if 'case' in proof else 0)
@@ -1392,8 +1337,6 @@ def make_proof(bench,tree,key,value,first,last):
     return p
 
 def vo_counts(vo):
-    # Counts logical node/record hash evaluations implied by the original
-    # authenticate_proof recursion; not a timing estimate or primitive counter.
     nodes=1; records=0
     for x in vo:
         if isinstance(x,list):
@@ -1413,8 +1356,6 @@ def proof_metrics(bench,base,k,v,root,mode):
     else:
         verify=lambda: predecessor_verify(bench,k,v,p,root,base.b,base.d)
     ok,ver=timed(verify); need(ok,f'{mode} proof failed for {k}')
-    # Inspect authenticated record sequence and intended boundary identities
-    # outside timing windows, without relying on unauthenticated indices.
     a=bench.authenticate_proof(p,root,base.b,base.d)
     need(a is not None and a['consecutive'],'Authentication audit failed')
     expected=([first] if first==last else [first,last]) if v is None else sorted({first,k,last})
