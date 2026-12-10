@@ -91,7 +91,6 @@ class KZG:
         return self.GT.pairing_check([left, -w], [self.g2, right])
 
 
-# ===== LEGACY_BPLUS =====
 import bisect
 import math
 
@@ -423,11 +422,7 @@ class VPlusTree:
         print('Tree structure is valid.')
 
 
-# ===== TREE =====
-"""B+ path-copy insertion with per-separator pointer commitments.
-Each child vector is committed once. Adjacent separator pointers alias the same
-child commitment. The parent vector maps full separator entries, not bare links.
-"""
+
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 
@@ -599,10 +594,7 @@ class Overlay:
         return (new, height)
 
 
-# ===== STORAGE =====
-"""Immutable, fixed-record disk snapshot; migrate trusted legacy ZODB topology.
-No full commitment re-audit after generation. All coefficients are persisted.
-"""
+
 import argparse
 import json
 import mmap
@@ -882,11 +874,7 @@ def generate(order, depth, args):
     print('SNAPSHOT COMPLETE (no redundant full commitment validation)', flush=True)
 
 
-# ===== PROOFS =====
-"""Function 2/3/4/6: one opening of a selected entry per committed vector.
-One shared VerifyProof; semantic checks for ordering and absence use its output.
-Root entries (not a separate KZG root polynomial) are authenticated by the client.
-"""
+
 from dataclasses import dataclass
 
 @dataclass(frozen=True)
@@ -1063,12 +1051,8 @@ def stats(bundle):
     return {'paths': len(paths), 'kzg_checks': checks, 'pairing_terms': 2 * checks, 'logical_proof_bytes': size}
 
 
-# ===== PROTOCOLS =====
-"""V+ tree manuscript protocols.
 
-The trusted root is supplied by the verifier.
-Mutations use private overlays for independent trials.
-"""
+
 from time import perf_counter_ns
 
 def measure(fn, *args):
@@ -1252,8 +1236,6 @@ def GenerateSnapshot(order, depth, output, seed=2026, workers=1, source=None):
     return output
 
 def rewrite_update_jsonl(original, working, rank, old, new, count):
-    # Identical timed full-file streaming rewrite in both implementations.
-    # Preserve unrelated record bytes; no baseline write or trial chaining.
     temp = working.with_suffix('.tmp')
     require(not working.exists() and not temp.exists(), 'Working file exists')
     changed = lines = 0
@@ -1278,9 +1260,6 @@ def rewrite_update_jsonl(original, working, rank, old, new, count):
     return lines
 
 def rewrite_jsonl(original,working,rank,old,new,count,insert=False):
-    """Same parse-per-line, rank-based stream, flush and fsync as Verkle UPDATE.
-    For INSERT, add one record before rank; all unrelated bytes remain unchanged.
-    """
     if not insert:
         return rewrite_update_jsonl(original, working, rank, old, new, count)
     temp=working.with_suffix('.tmp')
@@ -1308,7 +1287,7 @@ def rewrite_jsonl(original,working,rank,old,new,count,insert=False):
         if temp.exists():temp.unlink()
 
 
-# ===== EXPERIMENT EXECUTION =====
+
 
 import argparse
 import csv
