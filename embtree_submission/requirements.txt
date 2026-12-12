@@ -1,2 +1,2 @@
-# Original Kaiju benchmark: Python 3.13.14, NumPy 2.2.2.
+# Python 3.13.14, NumPy 2.2.2.
 numpy==2.2.2

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Bulk-load a reproducible 80%-occupied MB-tree snapshot."""
 import argparse, hashlib, json, time
 from pathlib import Path
 from collections import Counter
@@ -47,7 +46,6 @@ def build_snapshot(b, d, seed, output_root):
     print(f"Minimum leaf   : {minimum_leaf}")
     print(f"Maximum leaf   : {b}")
 
-    # Uniformly sample unique keys from the bounded universe.
 
     rng = np.random.default_rng(seed)
 
@@ -67,8 +65,6 @@ def build_snapshot(b, d, seed, output_root):
 
     print("KEY UNIQUENESS AND ORDER: PASS", flush=True)
 
-    # Randomly distribute unused capacity.
-    # No leaf may fall below its minimum occupancy.
 
     occupancy_rng = np.random.default_rng(seed + 1)
 
@@ -105,13 +101,9 @@ def build_snapshot(b, d, seed, output_root):
 
     print("OCCUPANCY VALIDATION: PASS", flush=True)
 
-    # Both structures use identical keys and leaf occupancy.
-    # Only their authentication mechanisms differ.
 
     tree = MBTree(fanout=b)
 
-    # Construct the leaf level in ascending key order.
-    # No dummy or placeholder records are inserted.
 
     level = []
     previous_leaf = None
@@ -159,7 +151,6 @@ def build_snapshot(b, d, seed, output_root):
 
             leaf = Leaf(leaf_keys, values, hashes)
 
-            # Existing MB/EMB authentication implementation.
 
             tree._rehash(leaf)
 
@@ -183,8 +174,6 @@ def build_snapshot(b, d, seed, output_root):
 
     assert offset == occupied
 
-    # Bottom-up construction of internal levels.
-    # Each separator is the smallest key of its right subtree.
 
     height = 1
     total_nodes = len(level)
@@ -235,8 +224,6 @@ def build_snapshot(b, d, seed, output_root):
 
     print("TREE HEIGHT AND NODE COUNTS: PASS")
 
-    # Check membership authentication.
-    # These are correctness checks, not timed INSERT trials.
 
     sample_indices = np.linspace(
         0, occupied - 1, 20, dtype=np.int64
@@ -260,7 +247,6 @@ def build_snapshot(b, d, seed, output_root):
 
     print("MEMBERSHIP VERIFICATION: PASS")
 
-    # Authenticate the root using the data owner's signature.
 
     owner = owner_key(seed)
     public = owner.public()
@@ -271,7 +257,6 @@ def build_snapshot(b, d, seed, output_root):
 
     print("ROOT SIGNATURE VERIFICATION: PASS", flush=True)
 
-    # Save the immutable baseline snapshot.
 
     snapshot = output / f"{kind}_{cfg}.pkl"
 
@@ -317,7 +302,6 @@ def build_snapshot(b, d, seed, output_root):
     )
 
     export_records(tree, output / f"records_{cfg}.jsonl")
-    # Release construction objects before the independent persisted-tree audit.
     del tree, level, previous_leaf, leaf, parent, children, group, next_level, keys, leaf_sizes
     Baseline(output)
     print(json.dumps(manifest, indent=2))

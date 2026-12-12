@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Generate an 80%-occupied Merkle snapshot."""
 
 import argparse
 import hashlib
@@ -42,7 +41,6 @@ def hashChildren(children):
 
 
 def build_levels(leaves, branchingFactor=BRANCHING_FACTOR):
-    """Return digest levels in order from the leaves to the root."""
     levels = [[hashLeaf(leaf) for leaf in leaves]]
     while len(levels[-1]) > 1:
         children = levels[-1]
@@ -55,7 +53,6 @@ def build_levels(leaves, branchingFactor=BRANCHING_FACTOR):
 
 
 def create_output_directory(base):
-    """Reserve the next numbered directory, including during concurrent runs."""
     base.parent.mkdir(parents=True, exist_ok=True)
     for run in count(1):
         directory = base.with_name(f'{base.name}_{run:03d}')
@@ -137,8 +134,6 @@ def generateInMemorySnapshot(state, jsonl, rng):
     leafCount, populatedCount = state['leaf_count'], state['populated_count']
     leaves = [0] * leafCount
 
-    # Reject a single continuous block of occupied indices. Neighboring
-    # occupied slots are unavoidable at 80 percent occupancy.
     while True:
         indices = sorted(rng.sample(range(leafCount), populatedCount))
         if indices[-1] - indices[0] + 1 > populatedCount:
@@ -148,7 +143,6 @@ def generateInMemorySnapshot(state, jsonl, rng):
         emptyIndices = sorted(set(range(leafCount)).difference(indices))
         print(f'Empty indices ({len(emptyIndices)}, sorted): {emptyIndices}', flush=True)
 
-    # Uniformly sample unique keys from the configured universe.
     sampled_keys = set()
     while len(sampled_keys) < populatedCount:
         sampled_keys.add(rng.randint(1, state['key_max']))
@@ -178,7 +172,6 @@ def recordLine(key, index):
 
 
 def iterPackedRecords(snapshotPath, state):
-    """Yield sorted (leaf index, key) pairs from a packed snapshot."""
     path = snapshotPath.with_name(state['record_file'])
     with path.open('rb') as source:
         while block := source.read(RECORD.size * 8192):
@@ -195,7 +188,6 @@ def readKeyChunk(path):
 
 
 def sampleSortedKeys(rng, size, scratchDir, key_max):
-    """Uniformly sample distinct offsets in ascending order."""
 
     if not 0 <= size <= key_max:
         raise ValueError("Invalid key sample size")
@@ -216,13 +208,10 @@ def sampleSortedKeys(rng, size, scratchDir, key_max):
 
 
 def generatePackedSnapshot(state, outputDir, jsonl, rng):
-    """Write packed records and Merkle levels with bounded working memory."""
     leafCount, remaining = state['leaf_count'], state['populated_count']
     branchingFactor = state['branching_factor']
     recordsPath = outputDir / 'occupied_leaves.bin'
     levelPaths = [outputDir / f'level_{height}.bin' for height in range(state['depth'] + 1)]
-    # Packed records store the zero-based leaf index and key minus one. Omitted
-    # indices are empty and still have a NULL digest at level zero.
     with TemporaryDirectory(dir=outputDir) as temp:
         offsets = sampleSortedKeys(rng, remaining, Path(temp), state['key_max'])
         print('Uniformly sampling distinct sorted keys.', flush=True)

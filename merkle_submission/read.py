@@ -1,4 +1,3 @@
-"""READ: cached authentication paths; 500 membership + 500 nonmembership."""
 import copy
 import csv
 import random
@@ -28,7 +27,6 @@ def trial(tree, key, present, row, pilot=False, record_file=None):
                predecessor_key=left[1][0] if left else '',predecessor_index=left[0] if left else '',
                successor_key=right[1][0] if right else '',successor_index=right[0] if right else '')
     if record_file is not None:
-        # Fetch only the records disclosed by the proof; absence uses both boundaries.
         selected = [(rank - 1, left)] if left else []
         if present:
             selected.append((rank, member))
@@ -90,8 +88,6 @@ def main():
         startup = perf_counter_ns()-start
         with args.csv.open('x',newline='',encoding='utf-8') as f:
             writer = csv.DictWriter(f,fieldnames=FIELDS); writer.writeheader(); f.flush()
-            # READ never invokes server-side hash reconstruction. Proof verifiers
-            # still hash the supplied authentication paths, as required.
             for i,present in enumerate(classes,1):
                 row = dict(iteration=i,configuration=cfg,structure='Merkle',host=socket.gethostname(),
                            query_type='membership' if present else 'nonmembership',present=int(present))

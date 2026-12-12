@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Insert into a saved Merkle snapshot and verify proofs for each update.
-
-The non-membership and ordering proofs rely on occupied keys being sorted.
-"""
 
 import argparse
 import csv
@@ -29,11 +25,9 @@ from generate_snapshot import (
 )
 
 
-# Sibling paths and leaf authentication
 
 
 def siblingPath(tree, index, height=0):
-    """Collect siblings in child order from the selected node up to the root."""
     path = []
     factor = tree.factor
     for level in range(height, tree.depth):
@@ -46,7 +40,6 @@ def siblingPath(tree, index, height=0):
 
 
 def verifyPath(digest, index, height, path, root, depth, factor):
-    """Rebuild the root from a leaf or an aligned subtree."""
     if not 0 <= height <= depth or not 0 <= index < factor ** (depth - height):
         return False
     if len(path) != depth - height:
@@ -76,11 +69,9 @@ def verifyLeaf(proof, root, depth, factor, keyMax):
     )
 
 
-# Empty ranges
 
 
 def emptyBlocks(start, stop, factor):
-    """Cover [start, stop) with aligned, maximal subtrees."""
     while start < stop:
         width, height = 1, 0
         while start % (width * factor) == 0 and start + width * factor <= stop:
@@ -108,7 +99,6 @@ def verifyEmpty(paths, start, stop, root, depth, factor):
     return True
 
 
-# Non-membership, membership, and ordering
 
 
 def neighborBounds(left, right, capacity):
@@ -168,7 +158,6 @@ def verifyMembership(proof, key, index, root, depth, factor, keyMax):
 
 
 def printOrderingProof(proof):
-    """Show the authenticated predecessor and its relation to the inserted key."""
     inserted = proof['inserted']
     predecessor = proof['predecessor']
     print(f'Ordering proof - inserted index {inserted["index"]}, key {inserted["key"]}', flush=True)
@@ -183,11 +172,9 @@ def printOrderingProof(proof):
           f'{inserted["index"]}', flush=True)
 
 
-# Insertion and proof reporting
 
 
 class Snapshot:
-    """Read occupied records in key order and access baseline digests by index."""
 
     def __init__(self, path, resources):
         with path.open('rb') as source:
@@ -262,7 +249,6 @@ class Snapshot:
 
 
 class UpdatedTree:
-    """Overlay affected hashes on the original tree, with virtual empty space on growth."""
 
     def __init__(self, snapshot, expanded):
         self.snapshot = snapshot
@@ -299,22 +285,17 @@ class UpdatedTree:
 
 
 class FullyRebuiltTree(UpdatedTree):
-    """Materialize and reconstruct the entire expanded Merkle tree."""
 
     def __init__(self, snapshot):
 
         super().__init__(snapshot, True)
 
-        # Allocate every physical position in the expanded tree.
         self.leaves = [0] * self.capacity
 
-        # Populate the expanded tree from the immutable baseline.
         for rank in range(len(snapshot)):
             index, leaf = snapshot.record(rank)
             self.leaves[index] = leaf
 
-        # Reconstruct every hash level using the original
-        # snapshot-generation algorithm.
         self.levels = build_levels(self.leaves, self.factor)
 
         assert len(self.leaves) == self.capacity
@@ -334,16 +315,13 @@ class FullyRebuiltTree(UpdatedTree):
 
     def insert(self, index, key, rank, gap):
 
-        # Preserve the original INSERT and hash-update algorithm.
         super().insert(index, key, rank, gap)
 
-        # Materialize the inserted key.
         self.leaves[index] = (
             key,
             recordLine(key, index)
         )
 
-        # Materialize the shifted keys.
         for slot in range(index + 1, gap + 1):
 
             _, (shiftedKey, _) = self.snapshot.record(rank)
@@ -355,7 +333,6 @@ class FullyRebuiltTree(UpdatedTree):
 
             rank += 1
 
-        # Apply the updated hashes to the physical tree.
         for height, changes in enumerate(self.changes):
 
             for node, digest in changes.items():
@@ -365,7 +342,6 @@ class FullyRebuiltTree(UpdatedTree):
 
 
 def measureInsertion(snapshot, key, measurements, verbose=False, jsonl=None, work=None):
-    """Verify absence, insert the key, and verify against the updated root."""
     started = perf_counter_ns()
     rank = bisect_left(snapshot, key)
     predecessor = snapshot.record(rank - 1) if rank else None
@@ -415,8 +391,6 @@ def measureInsertion(snapshot, key, measurements, verbose=False, jsonl=None, wor
     if not verified:
         raise ValueError('Membership or ordering proof failed against the updated root.')
 
-    # The baseline file is immutable. Stream a trial-specific output, including
-    # the original representation's index-dependent values for shifted records.
     measurements['file_update_ns'] = 0
     if jsonl is not None:
         started = perf_counter_ns()
@@ -468,7 +442,6 @@ def measureInsertion(snapshot, key, measurements, verbose=False, jsonl=None, wor
 
 
 def countSiblingHashes(proof):
-    """Count every sibling digest supplied to the verifier, including repeats."""
     paths = []
     for name in ('inserted', 'predecessor', 'successor'):
         leaf = proof.get(name)
@@ -479,7 +452,6 @@ def countSiblingHashes(proof):
 
 
 def rewrite_insert(snapshot, source, target, rank, index, gap, key):
-    """Stream the unchanged records and insert/shift only the affected records."""
     count = 0
     with source.open('rb') as src, target.open('xb') as dst:
         for r, raw in enumerate(src):

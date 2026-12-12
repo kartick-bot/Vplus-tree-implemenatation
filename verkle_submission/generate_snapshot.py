@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Generate a Verkle tree snapshot."""
 from __future__ import annotations
 
 import argparse
@@ -64,7 +63,6 @@ KEY_DTYPE = np.dtype([('hi', '<u8'), ('lo', '<u8')])
 
 
 def sample_key_limbs(rng, count):
-    """Uniform distinct keys; preserve the original 16-byte format."""
 
     if not 0 <= count <= vk.KEY_MAX:
         raise ValueError("Invalid key sample size")
@@ -103,7 +101,6 @@ class DiskKeys100:
 
 
 def create_sampling(stage, n, count, seed):
-    """Uniform unique keys in the configured universe, retaining draw order."""
     print('Sampling random occupied physical indices and uniform unique keys...', flush=True)
     rng = np.random.default_rng(seed)
     sampled_positions = rng.choice(n, size=count, replace=False).astype('<u4', copy=False)
@@ -139,7 +136,7 @@ def generate_public_srs():
     g2 = [base_g2, base_g2 * Scalar(tau)]
     public_g1 = [p.to_compressed_bytes() for p in g1]
     public_g2 = [p.to_compressed_bytes() for p in g2]
-    vk.pairing_context(public_g1, public_g2)  # real PyArkworks SRS pairing checks
+    vk.pairing_context(public_g1, public_g2)
     return public_g1, public_g2
 
 
@@ -210,16 +207,15 @@ def build_level(stage, meta, level, g1, positions, keys, batch):
         if path.stat().st_size < size:
             raise RuntimeError(f'Truncated checkpoint file {path}')
         with path.open('r+b') as f:
-            f.truncate(size)  # remove any uncommitted trailing records
+            f.truncate(size)
     start_time = time.monotonic()
     print(f'Level {level}: {count:,} polynomial commitments, resume from {done:,}', flush=True)
-    # Leaf values are calculated sequentially from persistent sorted arrays.
     rank = int(np.searchsorted(positions, done * fanout)) if level == 0 else None
     prev = None
     if level:
         prev_commits = level_paths(stage, level - 1)[2]
         prev = prev_commits.open('rb', buffering=1 << 20)
-        prev.seek(done * fanout * 48)  # resume from the correct parent input
+        prev.seek(done * fanout * 48)
     try:
         with nodes_path.open('ab', buffering=4 << 20) as nodes_f, \
              offsets_path.open('ab', buffering=1 << 20) as offsets_f, \
@@ -264,7 +260,6 @@ def build_level(stage, meta, level, g1, positions, keys, batch):
 
 
 class DiskLevel:
-    """Random-access single-node reader, not a materialized node list."""
     def __init__(self, stage, level, count):
         self.nodes_path, self.offsets_path, self.commits_path, _ = level_paths(stage, level)
         self.count = count
@@ -284,7 +279,7 @@ class DiskLevel:
         raw = self.f.read(size)
         if len(raw) != size:
             raise RuntimeError('Truncated node payload')
-        return pickle.loads(raw)  # trusted local snapshot only
+        return pickle.loads(raw)
 
     def __len__(self):
         return self.count
@@ -368,7 +363,6 @@ def write_json_ints(f, data):
 
 
 def make_human_files(stage, meta, positions, keys):
-    """Write complete JSON/JSONL/index lists by streaming (no giant Python dicts)."""
     fanout, depth, n, count = (meta[k] for k in ('fanout', 'depth', 'capacity', 'occupied_count'))
     suffix = f'{fanout}_{depth}'
     layout_path = stage / f'leaf_layout_{suffix}.json'
@@ -378,12 +372,11 @@ def make_human_files(stage, meta, positions, keys):
     manifest_path = stage / f'sampling_manifest_{suffix}.json'
     if all(p.exists() for p in [layout_path, states_path, indices_path, report_path, manifest_path]):
         return
-    # Write files to .tmp first so partial outputs are never treated as final.
     print('Persisting complete JSON layout, JSONL states, occupancy lists, and index report...', flush=True)
     tmp = lambda p: p.with_name(p.name + '.tmp')
     for path in [layout_path, states_path, indices_path, report_path, manifest_path]:
         if tmp(path).exists():
-            tmp(path).unlink()  # incomplete reports are reproducibly regenerated
+            tmp(path).unlink()
     with tmp(layout_path).open('w', encoding='utf8', buffering=1 << 20) as layout, \
          tmp(states_path).open('w', encoding='utf8', buffering=1 << 20) as states, \
          tmp(report_path).open('w', encoding='utf8', buffering=1 << 20) as report, \
@@ -480,7 +473,7 @@ def finalize(stage, finished, meta, root):
     atomic_json(stage / 'checkpoint.json', meta)
     if finished.exists():
         raise FileExistsError(f'Refusing to replace existing snapshot: {finished}')
-    os.rename(stage, finished)  # stage and final live in same Gojiro NFS directory
+    os.rename(stage, finished)
     print(f'COMPLETE SNAPSHOT: {fanout}^{depth}', flush=True)
     print(f'Output: {finished}', flush=True)
     print(f'80% randomly scattered: {meta["occupied_count"]:,}/{meta["capacity"]:,}', flush=True)
@@ -521,7 +514,6 @@ def main():
     stage = folder / f'.snapshot_{args.fanout}_{args.depth}_001.partial'
     if done_path.exists():
         p.error(f'Snapshot already exists; refusing overwrite: {done_path}')
-    # Per-configuration lock held for the full process lifetime.
     lockfile = folder / '.snapshot_disk.lock'
     with lockfile.open('a+') as lfd:
         try:

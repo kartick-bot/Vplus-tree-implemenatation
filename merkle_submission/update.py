@@ -1,4 +1,3 @@
-"""UPDATE: independent value-only modifications with immutable baseline."""
 import csv
 import json
 import os
@@ -80,7 +79,6 @@ def audit_overlay(tree,updated,rank,index,key,new_value,pre_proof):
         c.require(set(changes)=={pos},'Unexpected affected nodes')
         pos //= tree.factor
     c.require(updated.record(rank)==(index,(key,new_value)),'Updated record mismatch')
-    # Independent path reconstruction from the ORIGINAL sibling digests.
     c.require(c.old.verifyPath(c.gen.hashLeaf((key,new_value)), index,0,pre_proof['siblings'],updated.root,tree.depth,tree.factor),'Independent root reconstruction failed')
     c.require(updated.root!=tree.root,'Root did not change')
 

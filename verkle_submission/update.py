@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Verkle tree UPDATE operations."""
 import argparse
 import csv
 import gc
@@ -42,8 +41,6 @@ def sample_key(keys, rng, selected):
             return key
 
 def rewrite_jsonl(original, working, rank, old, new, count):
-    # Identical timed full-file streaming rewrite in both implementations.
-    # Preserve unrelated record bytes; no baseline write or trial chaining.
     temp = working.with_suffix('.tmp')
     require(not working.exists() and not temp.exists(), 'Working file exists')
     changed = lines = 0
@@ -139,8 +136,6 @@ class Implementation:
                 and proof['state'] == value, 'Incorrect requested record')
         if original:
             return vk.verify_path(proof, root, self.ctx)
-        # Existing verifier assumes the synthetic original value; UPDATE binds
-        # the requested new payload explicitly, retaining the opening checks.
         require(1 <= key <= vk.KEY_MAX and 0 <= index < self.layout['capacity'], 'Invalid key/index')
         require(root['root_type'] == 'ordered_child_commitments' and root['fanout'] == self.fanout
                 and root['depth'] == self.depth and len(root['children']) == self.fanout, 'Invalid root')
@@ -191,7 +186,6 @@ class Implementation:
         for level, group, old in self.undo:
             require(group == pos // self.fanout, 'Wrong update path')
             node = self.levels[level][group]
-            # Exactly one evaluation changes in each affected polynomial.
             for x in node['xs']:
                 a, b = vk.evaluate(old['coeffs'], x), vk.evaluate(node['coeffs'], x)
                 require((a != b) == (x == pos), 'Unexpected change to polynomial evaluation')
@@ -280,7 +274,6 @@ def run_trial(impl, iteration, rng, selected, working, pilot, *, replay=None, me
         if measure_file:
             audit_jsonl(impl.jsonl, working, rank, old, new, len(impl.keys))
         impl.audit_updated(location, new_root, pilot)
-        # Negative tests outside timers: old/new proof replay and wrong payload.
         if pilot:
             expect_rejected(impl.verify_bundle, pre, key, location, old_value, new_root, True)
             expect_rejected(impl.verify_bundle, post, key, location, new_value, old_root, False)
@@ -358,7 +351,7 @@ def main():
     impl.verify_bundle(impl.prove(idx, pred), first, idx, impl.records(idx, first)[-2], impl.baseline_root, True)
     if not args.skip_full_audit:
         gc.collect()
-    gc.disable()  # match measured UPDATE replay policy
+    gc.disable()
     with output.open('x', newline='') as f:
         writer = None
         for i in range(1, count + 1):

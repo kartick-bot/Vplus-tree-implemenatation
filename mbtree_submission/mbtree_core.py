@@ -24,11 +24,9 @@ def encode_record(key, value):
     return len(k).to_bytes(4, "big") + k + len(v).to_bytes(4, "big") + v
 
 def record_hash(key, value):
-    """h = H(0x00 | record)"""
     return H(RECORD_TAG + encode_record(key, value))
 
 def node_hash(entry_hashes):
-    """h = H(0x01 | h_1 | h_2 | ... | h_n)"""
     return H(NODE_TAG + b"".join(entry_hashes))
 
 
@@ -50,7 +48,7 @@ def _is_probable_prime(n, rng, rounds=40):
     while d % 2 == 0:
         d //= 2
         r += 1
-    for _ in range(rounds):  # Miller-Rabin
+    for _ in range(rounds):
         x = pow(rng.randrange(2, n - 1), d, n)
         if x in (1, n - 1):
             continue
@@ -64,13 +62,12 @@ def _is_probable_prime(n, rng, rounds=40):
 
 def _random_prime(bits, rng):
     while True:
-        # top two bits set, so p * q has exactly 2 * bits bits; odd
         candidate = rng.getrandbits(bits) | (0b11 << (bits - 2)) | 1
         if (candidate - 1) % PUBLIC_EXPONENT and _is_probable_prime(candidate, rng):
             return candidate
 
+
 class OwnerKey:
-    """The owner's RSA key pair. `public()` is what the client gets."""
 
     def __init__(self, seed, bits=KEY_BITS):
         rng = random.Random(seed)
@@ -84,15 +81,14 @@ class OwnerKey:
         self.p, self.q = p, q
         self.dp, self.dq = self.d % (p - 1), self.d % (q - 1)
         self.q_inv = pow(q, -1, p)
-        self.size = (bits + 7) // 8  # signature length in bytes
+        self.size = (bits + 7) // 8
 
     def public(self):
         return PublicKey(self.n, self.e)
 
     def sign(self, message):
-        """Sign `message` (the root hash). Returns `size` bytes."""
         m = int.from_bytes(_encode(message, self.size), 'big')
-        s1 = pow(m, self.dp, self.p)  # CRT: two half-size exponentiations
+        s1 = pow(m, self.dp, self.p)
         s2 = pow(m, self.dq, self.q)
         h = (self.q_inv * (s1 - s2)) % self.p
         return (s2 + h * self.q).to_bytes(self.size, 'big')
@@ -104,7 +100,6 @@ class PublicKey:
         self.size = (n.bit_length() + 7) // 8
 
     def verify(self, message, signature):
-        """True if `signature` is the owner's signature on `message`."""
         if not isinstance(signature, bytes) or len(signature) != self.size:
             return False
         s = int.from_bytes(signature, 'big')
@@ -113,40 +108,32 @@ class PublicKey:
         return pow(s, self.e, self.n).to_bytes(self.size, 'big') == _encode(message, self.size)
 
 def _encode(message, size):
-    """EMSA-PKCS1-v1_5 encoding of SHA-256(message), `size` bytes long."""
     t = _SHA256_DIGEST_INFO + hashlib.sha256(message).digest()
     return b'\x00\x01' + b'\xff' * (size - len(t) - 3) + b'\x00' + t
 
 def owner_key(experiment_seed, bits=KEY_BITS):
-    """The same owner key in every worker and every run (generated outside all timers)."""
     return OwnerKey(experiment_seed + KEY_SEED_OFFSET, bits)
 
 
 class Leaf:
-    """Up to `fanout` records, sorted by key, plus a link to the next leaf."""
 
     def __init__(self, keys, values, hashes):
         self.keys = keys
         self.values = values
-        self.hashes = hashes     # hashes[i] = H(record i)
+        self.hashes = hashes
         self.next = None
-        self.digest = None       # this node's hash
+        self.digest = None
         self.small_tree = None
 
 class Inner:
-    """Up to `fanout` children and one signpost key between each pair.
-
-    keys[i] is the smallest key in the subtree of children[i + 1].
-    """
 
     def __init__(self, keys, children):
         self.keys = keys
         self.children = children
-        self.digest = None       # this node's hash
+        self.digest = None
         self.small_tree = None
 
 def entry_hashes(node):
-    """The h_i values of a node's entries."""
     if isinstance(node, Leaf):
         return node.hashes
     return [child.digest for child in node.children]
@@ -160,6 +147,7 @@ def _check_types(key, value):
     if not isinstance(value, str):
         raise TypeError(f"value must be a str, got {type(value).__name__}")
 
+
 class MBTree:
 
     def __init__(self, fanout=4):
@@ -167,29 +155,22 @@ class MBTree:
             raise ValueError("fanout must be at least 3")
         self.fanout = fanout
         self.root = Leaf([], [], [])
-        self.height = 1  # number of levels; a tree with only a leaf has height 1
-        self.size = 0    # number of records
+        self.height = 1
+        self.size = 0
         self._rehash(self.root)
-        self.root_hash = self.root.digest  # the hash of an empty tree
+        self.root_hash = self.root.digest
 
-    # ---------- search ----------
 
     def _descend(self, key):
-        """Walk from the root to the leaf where `key` belongs.
-
-        Returns (path, leaf), where path is a list of (inner_node, child_index)
-        pairs from the root down: the steps taken to reach the leaf.
-        """
         path = []
         node = self.root
         while isinstance(node, Inner):
-            i = bisect_right(node.keys, key)  # keys equal to a signpost go right
+            i = bisect_right(node.keys, key)
             path.append((node, i))
             node = node.children[i]
         return path, node
 
     def _locate(self, key):
-        """Find `key`. Returns (path, leaf, i) with leaf.keys[i] == key, or i = None if absent."""
         _check_key(key)
         path, leaf = self._descend(key)
         i = bisect_left(leaf.keys, key)
@@ -198,14 +179,12 @@ class MBTree:
         return path, leaf, None
 
     def search(self, key):
-        """Return the value stored for `key`, or None if the key is not in the tree."""
         _, leaf, i = self._locate(key)
         if i is None:
             return None
         return leaf.values[i]
 
     def range_search(self, low, high):
-        """Return [(key, value), ...] for every record with low <= key <= high, in key order."""
         _check_key(low)
         _check_key(high)
         _, leaf = self._descend(low)
@@ -222,7 +201,6 @@ class MBTree:
         return result
 
     def _key_before(self, key):
-        """The largest key in the tree that is smaller than `key`, or None."""
         path, leaf = self._descend(key)
         i = bisect_left(leaf.keys, key)
         if i > 0:
@@ -236,7 +214,6 @@ class MBTree:
         return None
 
     def _key_after(self, key):
-        """The smallest key in the tree that is larger than `key`, or None."""
         _, leaf = self._descend(key)
         i = bisect_right(leaf.keys, key)
         if i < len(leaf.keys):
@@ -246,13 +223,6 @@ class MBTree:
         return None
 
     def _range_span(self, low, high):
-        """What a range proof must show: (records, first, last).
-
-        records: every record with low <= key <= high.
-        first..last: the keys to show = the records plus one boundary record on
-        each side (paper Section 3.2): the largest key < low and the smallest
-        key > high. Both are None for an empty tree.
-        """
         records = self.range_search(low, high)
         before = self._key_before(low)
         after = self._key_after(high)
@@ -263,18 +233,13 @@ class MBTree:
         if last is None:
             last = records[-1][0] if records else before
         if first is not None and first > last:
-            # Only when low > high and some keys lie between them: showing one of
-            # those keys (it is > high and < low) proves the empty answer.
             first = last = after
         return records, first, last
 
-    # ---------- insert ----------
 
+
+ 
     def insert(self, key, value):
-        """Insert a new record and return a non-membership proof: the proof that
-        `key` was not in the tree before, checked against the root from before
-        this insert (verify_read(key, None, proof, old_root)).
-        Raises KeyError if the key exists: then no such proof is possible."""
         _check_types(key, value)
         found, proof = self.read(key)
         if found is not None:
@@ -323,40 +288,35 @@ class MBTree:
         return len(node.children) > self.fanout
 
     def _split_leaf(self, leaf):
-        """Split an over-full leaf. Returns (signpost copied up, new right leaf)."""
-        keep = (len(leaf.keys) + 1) // 2  # the left half gets the extra record
+        keep = (len(leaf.keys) + 1) // 2
         right = Leaf(leaf.keys[keep:], leaf.values[keep:], leaf.hashes[keep:])
         del leaf.keys[keep:]
         del leaf.values[keep:]
-        del leaf.hashes[keep:]  # the record hashes move with their records
+        del leaf.hashes[keep:]
         right.next = leaf.next
         leaf.next = right
         return right.keys[0], right
 
     def _split_inner(self, node):
-        """Split an over-full inner node. Returns (signpost moved up, new right node)."""
-        keep = (len(node.children) + 1) // 2  # the left half gets the extra child
+        keep = (len(node.children) + 1) // 2
         signpost = node.keys[keep - 1]
         right = Inner(node.keys[keep:], node.children[keep:])
         del node.keys[keep - 1:]
         del node.children[keep:]
         return signpost, right
 
-    # ---------- update ----------
 
     def update(self, key, new_value):
-        """Change the value of an existing record. Raises KeyError if the key is missing."""
         _check_types(key, new_value)
         path, leaf, i = self._locate(key)
         if i is None:
             raise KeyError(f"key {key} not found")
-        h = record_hash(key, new_value)  # before any change
+        h = record_hash(key, new_value)
         leaf.values[i] = new_value
         leaf.hashes[i] = h
         self._update_hashes(path, leaf, i)
         self.root_hash = self.root.digest
 
-    # ---------- authenticated reads (the server's side) ----------
 
     def read(self, key):
         path, leaf, i = self._locate(key)
@@ -364,26 +324,14 @@ class MBTree:
             records, proof = self.read_range(key, key)
             return None, proof
         proof = self._steps_in_node(leaf, i)
-        for node, j in reversed(path):  # leaf's parent first, root last
+        for node, j in reversed(path):
             proof += self._steps_in_node(node, j)
         return leaf.values[i], proof
 
     def read_range(self, low, high):
-        """Return (records, proof) for all records with low <= key <= high.
-
-        Paper Section 3.2, Figure 4: the proof also carries one boundary record
-        on each side (the largest key < low and the smallest key > high), so the
-        client can check that nothing in the range was left out.
-
-        The proof is a copy of the tree in which every part the client does not
-        need is replaced by its hash. Each node is a list of items:
-            bytes           the hash of a hidden record or hidden subtree
-            (key, value)    a record that is shown
-            list            a child node that is shown (same format, nested)
-        The nesting is the paper's "node boundary information" (footnote 1).
-        """
         records, first, last = self._range_span(low, high)
         return records, self._range_proof(self.root, first, last)
+
 
     def _range_proof(self, node, first, last):
         shown = []
@@ -402,30 +350,24 @@ class MBTree:
   
 
     def _rehash(self, node):
-        """Recompute the node's hash from its entries."""
         node.digest = node_hash(entry_hashes(node))
 
     def _update_hashes(self, path, leaf, i):
-        """After record i of `leaf` changed: re-hash the leaf and every node above it."""
         self._rehash(leaf)
-        for node, _ in reversed(path):  # leaf's parent first, root last
+        for node, _ in reversed(path):
             self._rehash(node)
 
     def _steps_in_node(self, node, i):
-        """Read-proof steps for entry i of a node: the hashes left and right of it."""
         hashes = entry_hashes(node)
         return [(hashes[:i], hashes[i + 1:])]
 
     def _show_in_node(self, node, lo, hi, shown):
-        """The node as a range-proof list: the hashes left of the shown entries,
-        the shown entries (lo..hi), then the hashes right of them."""
         hashes = entry_hashes(node)
         return hashes[:lo] + shown + hashes[hi + 1:]
 
   
 
     def levels(self):
-        """The keys of every node, level by level: [[root keys], [next level...], ...]."""
         out = []
         nodes = [self.root]
         while nodes:
@@ -439,7 +381,6 @@ class MBTree:
 
 def extract_indices(vo):
 
-    """Extract root-to-record path indices from the VO."""
 
     indices = []
 
@@ -463,7 +404,6 @@ def extract_indices(vo):
 
 def build_proof(tree, first, last):
 
-    # Original MB-Tree range authentication mechanism.
 
     vo = tree._range_proof(
         tree.root,
@@ -476,6 +416,7 @@ def build_proof(tree, first, last):
         "indices": extract_indices(vo)
     }
 
+
 def authenticate_proof(
     proof,
     trusted_root,
@@ -483,12 +424,6 @@ def authenticate_proof(
     height
 ):
 
-    """
-    The client receives only the proof, trusted root,
-    fanout and expected tree height.
-
-    It does not access the server's tree or JSONL file.
-    """
 
     sequence = []
     authenticated_indices = []
@@ -635,6 +570,7 @@ def authenticate_proof(
     ):
 
         return None
+
 
 def compute_nonmembership(tree, key):
 
@@ -785,6 +721,7 @@ def verify_membership(
         and authenticated["records"] == [(key, value)]
     )
 
+
 def compute_ordering(tree, key):
 
     if tree.search(key) is None:
@@ -850,11 +787,6 @@ def _is_hash(h):
     return isinstance(h, bytes) and len(h) == HASH_SIZE
 
 def root_from_path(h, steps):
-    """Climb from hash h to the root.
-
-    steps: [(left_hashes, right_hashes), ...], bottom step first.
-    At each step the node's hash is H(0x01 | left | h | right).
-    """
     for left, right in steps:
         h = node_hash(list(left) + [h] + list(right))
     return h
@@ -866,65 +798,52 @@ def _rebuild(node, seq):
         raise ValueError("a node must be a list")
     hashes = []
     for item in node:
-        if isinstance(item, bytes):    # hidden record or hidden subtree
+        if isinstance(item, bytes):
             if not _is_hash(item):
                 raise ValueError("bad hash")
             hashes.append(item)
             if item != EMPTY:
                 seq.append(HIDDEN)
-        elif isinstance(item, tuple):  # a record that is shown
+        elif isinstance(item, tuple):
             key, value = item
             hashes.append(record_hash(key, value))
             seq.append((key, value))
-        elif isinstance(item, list):   # a child node that is shown
+        elif isinstance(item, list):
             hashes.append(_rebuild(item, seq))
         else:
             raise ValueError("unknown item in proof")
     if hashes and all(h == EMPTY for h in hashes):
-        return EMPTY  # same rule as the EMB-tree: a group of only empty slots is EMPTY
+        return EMPTY
     return node_hash(hashes)
 
 def verify_range(low, high, records, proof, trusted_root):
-    """True if `records` is exactly every record with low <= key <= high in the
-    tree whose root hash is trusted_root: correct AND complete."""
     try:
         seq = []
         if _rebuild(proof, seq) != trusted_root:
-            return False  # 1. correctness: the shown records really are in the tree
+            return False
 
         shown = [i for i in range(len(seq)) if seq[i] is not HIDDEN]
         if not shown:
-            return seq == [] and list(records) == []  # only an empty tree, with an empty answer
+            return seq == [] and list(records) == []
         first, last = shown[0], shown[-1]
-        # 2. the shown records sit next to each other: nothing hidden between them
         if HIDDEN in seq[first:last + 1]:
             return False
-        # (The records come out in key order: the owner built the tree sorted,
-        # and the root hash fixes that order.)
         recs = [seq[i] for i in shown]
-        # 3. left end: a boundary record below `low`, or nothing at all before it
         if not (recs[0][0] < low or first == 0):
             return False
-        # 4. right end: a boundary record above `high`, or nothing at all after it
         if not (recs[-1][0] > high or last == len(seq) - 1):
             return False
-        # 5. the answer is exactly the shown records inside the range
         return [(k, v) for k, v in recs if low <= k <= high] == list(records)
     except (TypeError, ValueError, AttributeError, RecursionError):
         return False
 
 def verify_read(key, value, proof, trusted_root):
-    """True if (key, value) is a record in the tree whose root hash is trusted_root.
-
-    value None means "not found": then the proof must show that the key is
-    absent (it is the range proof for [key, key]).
-    """
     if value is None:
         return verify_range(key, key, [], proof, trusted_root)
     try:
         for left, right in proof:
             if not all(_is_hash(x) for x in list(left) + list(right)):
-                return False  # malformed proof
+                return False
         return root_from_path(record_hash(key, value), proof) == trusted_root
     except (TypeError, ValueError, AttributeError):
         return False
@@ -956,7 +875,6 @@ def save_snapshot(tree, filename):
             leaf.next = next_leaf
 
 def load_snapshot(filename):
-    # Only load snapshots generated by trusted local benchmark scripts.
     with open(filename, 'rb') as f:
         tree = SnapshotUnpickler(f).load()
     previous = None
@@ -1006,8 +924,6 @@ def collect_records(tree):
 
 def rewrite_jsonl(path, new_key):
 
-    # Rewrite the complete working JSONL file.
-    # Preserve strict ascending key order.
 
     temporary = path.with_suffix(".jsonl.tmp")
 
@@ -1055,7 +971,6 @@ def rewrite_jsonl(path, new_key):
                     previous_key = key
                     old_count += 1
 
-                # Insertion at the end of the file.
 
                 if not inserted:
 
@@ -1078,6 +993,7 @@ def rewrite_jsonl(path, new_key):
 
     return old_count, old_count + 1
 
+
 def insert_with_jsonl(tree, key, file_path):
 
     clock = time.perf_counter_ns
@@ -1086,9 +1002,6 @@ def insert_with_jsonl(tree, key, file_path):
     old_size = tree.size
     old_height = tree.height
 
-    # ==================================================
-    # PHASE 1: SEARCH
-    # ==================================================
 
     t0 = clock()
 
@@ -1103,9 +1016,6 @@ def insert_with_jsonl(tree, key, file_path):
 
     leaf_size_before = len(leaf.keys)
 
-    # ==================================================
-    # PHASE 2: INSERT RECORD AND HANDLE NODE SPLITS
-    # ==================================================
 
     t2 = clock()
 
@@ -1124,7 +1034,6 @@ def insert_with_jsonl(tree, key, file_path):
     leaf_splits = 0
     internal_splits = 0
 
-    # Use the original B+ tree splitting algorithm.
 
     while tree._overfull(node):
 
@@ -1171,9 +1080,6 @@ def insert_with_jsonl(tree, key, file_path):
 
     t3 = clock()
 
-    # ==================================================
-    # PHASE 3: ACTUAL JSONL FILE UPDATE
-    # ==================================================
 
     t4 = clock()
 
@@ -1187,9 +1093,6 @@ def insert_with_jsonl(tree, key, file_path):
     assert lines_before == old_size
     assert lines_after == old_size + 1
 
-    # ==================================================
-    # PHASE 4: RECOMPUTE AUTHENTICATION HASHES
-    # ==================================================
 
     t6 = clock()
 
@@ -1236,7 +1139,6 @@ def insert_with_jsonl(tree, key, file_path):
     }
 
 def range_proof_hashes(node):
-    """Hashes in a range / non-membership proof (nested lists; bytes items are hashes)."""
     count = 0
     for item in node:
         if isinstance(item, bytes):
@@ -1253,7 +1155,6 @@ def digest_text(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 def file_lookup(path,key):
-    # Binary search line boundaries in sorted variable-length JSONL; no full scan per READ.
     prefix='This is key '
     with path.open('rb') as f:
         lo=0; hi=f.seek(0,os.SEEK_END)
@@ -1398,7 +1299,6 @@ def verify_restored(tree,k,original,saved):
     need((tree.root,tree.root_hash,tree.size,tree.height)==original and tree.root.digest==original[1] and tree.search(k) is None,'Rollback root/size/key failure')
     for n,state in saved: need(vars(n)==state,'Rollback node failure')
 
-# Snapshot loading and validation (outside all measurement windows).
 def export_records(tree, path):
     with path.open('x', encoding='utf-8') as f:
         for leaf in collect_leaves(tree.root):
@@ -1406,6 +1306,7 @@ def export_records(tree, path):
                 need(v==record_value(k),'Record value mismatch')
                 f.write(json.dumps(record_line(k))+'\n')
         f.flush(); os.fsync(f.fileno())
+
 
 class Baseline:
     def __init__(self, folder, expected_snapshot_sha256=None, expected_jsonl_sha256=None):
@@ -1457,7 +1358,6 @@ class Baseline:
         need(all(sha(p)==h for p,h in self.hashes.items()),'Baseline files changed')
         need(self.tree.root_hash==self.root and self.tree.root.digest==self.root and self.tree.size==self.size and self.tree.height==self.d,'Baseline tree changed')
 
-# Original production workload seeds and sequence construction.
 def default_seed(base,op):
     return {'insert':3100000,'read':4100000,'update':5100000}[op]+base.b*10000+base.d*100
 
@@ -1541,7 +1441,7 @@ def insert_one(base,r,owner,mode,file_work,work,tested):
     pm,pp=proof(base,k,None,base.root,'common_absence')
     before=tree._key_before(k);after=tree._key_after(k)
     file_path=work/'insert.jsonl' if file_work else None
-    if file_path is not None:shutil.copyfile(base.records,file_path)  # untimed trial preparation
+    if file_path is not None:shutil.copyfile(base.records,file_path)
     try:
         result=insert_with_jsonl(tree,k,file_path);root=tree.root_hash;nh=tree.height
         need(tree.size==base.size+1 and root!=base.root,'INSERT root/size failure')

@@ -19,9 +19,6 @@ import verkle_core as vk
 clock = time.perf_counter_ns
 
 
-# ============================================================
-# RANDOM KEY SAMPLING
-# ============================================================
 
 def sample_key(keys, query_type, rng, selected):
 
@@ -48,14 +45,9 @@ def sample_key(keys, query_type, rng, selected):
         return key
 
 
-# ============================================================
-# MEMBERSHIP PROOF
-# ============================================================
 
 def build_membership(source, index, ctx):
 
-    # Original stored commitments and coefficients.
-    # No interpolation or commitment reconstruction.
 
     return vk.build_path(
         source["layout"],
@@ -74,9 +66,6 @@ def verify_membership(proof, query, root, ctx):
     return vk.verify_path(proof, root, ctx)
 
 
-# ============================================================
-# ORDERING PROOF
-# ============================================================
 
 def build_ordering(source, query, rank, ctx):
     occupied = source["occupied"]
@@ -98,9 +87,6 @@ def verify_ordering(proof, member, query, root, ctx):
     return vk.verify_predecessor(member, proof["predecessor_proof"], proof["empty_slots"], query, member["index"], root, ctx)
 
 
-# ============================================================
-# TIMING HELPERS
-# ============================================================
 
 def measure(function, *args):
 
@@ -113,9 +99,6 @@ def measure(function, *args):
     return result, elapsed
 
 
-# ============================================================
-# PROOF SIZE HELPERS
-# ============================================================
 
 def g1_bytes(paths):
 
@@ -131,9 +114,6 @@ def g1_bytes(paths):
     )
 
 
-# ============================================================
-# CSV METRICS
-# ============================================================
 
 PROOF_TYPES = [
     "membership",
@@ -190,9 +170,6 @@ def record_proof(
     row[f"{prefix}_verified"] = 1
 
 
-# ============================================================
-# SINGLE READ TRIAL
-# ============================================================
 
 def run_read(
     iteration,
@@ -254,9 +231,6 @@ def run_read(
 
             row[f"{prefix}_{suffix}"] = None
 
-    # --------------------------------------------------------
-    # 1. RANDOM KEY SAMPLING
-    # --------------------------------------------------------
 
     if replay_key is None:
         key, row["key_sampling_ns"] = measure(sample_key, keys, query_type, rng, selected)
@@ -264,13 +238,10 @@ def run_read(
         key = replay_key
         assert key not in selected
         selected.add(key)
-        row["key_sampling_ns"] = 0  # exact replay, no fresh random sampling
+        row["key_sampling_ns"] = 0
 
     row["query_key"] = key
 
-    # --------------------------------------------------------
-    # 2. BINARY SEARCH
-    # --------------------------------------------------------
 
     start = clock()
 
@@ -289,9 +260,6 @@ def run_read(
 
     assert present == (query_type == "membership")
 
-    # ========================================================
-    # CASE A: PRESENT KEY
-    # ========================================================
 
     if present:
 
@@ -312,7 +280,6 @@ def run_read(
             else None
         )
 
-        # Membership proof computation.
 
         member, compute_ns = measure(
             build_membership,
@@ -321,7 +288,6 @@ def run_read(
             ctx
         )
 
-        # Membership proof verification.
 
         checks, verify_ns = measure(
             verify_membership,
@@ -341,7 +307,6 @@ def run_read(
             verify_ns
         )
 
-        # Ordering proof computation.
 
         ordering, compute_ns = measure(
             build_ordering,
@@ -351,7 +316,6 @@ def run_read(
             ctx
         )
 
-        # Ordering proof verification.
 
         checks, verify_ns = measure(
             verify_ordering,
@@ -378,9 +342,6 @@ def run_read(
             verify_ns
         )
 
-    # ========================================================
-    # CASE B: ABSENT KEY
-    # ========================================================
 
     else:
 
@@ -395,8 +356,6 @@ def run_read(
             else None
         )
 
-        # Existing case-specific nonmembership algorithm.
-        # Includes case identification and path retrieval.
 
         absence, compute_ns = measure(
             vk.build_nonmembership,
@@ -410,7 +369,6 @@ def run_read(
 
         assert absence["query_key"] == key
 
-        # Nonmembership proof verification.
 
         counts, verify_ns = measure(
             vk.verify_nonmembership,
@@ -438,9 +396,6 @@ def run_read(
 
         assert counts["paths"] == row["nonmembership_paths"]
 
-    # ========================================================
-    # AGGREGATE METRICS
-    # ========================================================
 
     row["total_proof_compute_ns"] = sum(
 
@@ -490,7 +445,6 @@ def run_read(
 
     row["all_proofs_verified"] = 1
 
-    # Optional independent JSONL retrieval, never part of proof timing.
     row["file_retrieval_ns"] = 0
     if measure_file and present:
         from itertools import islice
@@ -505,7 +459,6 @@ def run_read(
     row["total_with_file_ns"] = row["total_read_ns"] + row["file_retrieval_ns"] if measure_file else None
     row["total_witness_bytes"] = 48 * row["total_kzg_checks"]
 
-    # Store raw nanoseconds and milliseconds.
 
     for field, value in list(row.items()):
 
@@ -521,9 +474,6 @@ def run_read(
     return row
 
 
-# ============================================================
-# PREVENT COMMITMENT RECOMPUTATION DURING READ
-# ============================================================
 
 def forbidden_operation(*args, **kwargs):
 
@@ -534,9 +484,6 @@ def forbidden_operation(*args, **kwargs):
     )
 
 
-# ============================================================
-# MAIN BENCHMARK
-# ============================================================
 
 def main():
 
@@ -584,9 +531,6 @@ def main():
 
     assert not output.is_relative_to(source_path)
 
-    # Load original immutable baseline.
-    # Existing loader performs a startup integrity audit.
-    # This is NOT included in READ measurements.
 
     start = clock()
 
@@ -641,8 +585,6 @@ def main():
 
     cases = Counter()
 
-    # Block these functions only during READ trials.
-    # Do not change the original INSERT source file.
 
     prohibited = [
 
@@ -753,9 +695,6 @@ def main():
 
             setattr(vk, name, function)
 
-    # ========================================================
-    # FINAL VALIDATION
-    # ========================================================
 
     assert len(selected) == 2 * per_type
 

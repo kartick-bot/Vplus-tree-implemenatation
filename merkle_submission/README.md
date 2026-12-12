@@ -1,6 +1,6 @@
 # Merkle tree
 
-## Install
+## Setup
 
 ```bash
 python3 -m venv .venv
@@ -8,7 +8,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-## Generate snapshot
+## Generate a snapshot
 
 ```bash
 B=5
@@ -38,6 +38,4 @@ python -B read.py --fanout "$B" --depth "$D" --source "$SOURCE" --csv "results/r
 python -B update.py --fanout "$B" --depth "$D" --source "$SOURCE" --csv "results/update_$CFG.csv"
 ```
 
-Use `--pilot` for ten READ or UPDATE trials, or `--iterations 10` for INSERT. For a small test, set `D=3`. Use fresh output paths for repeated runs. Load only trusted snapshot files.
-
-Results are CSV files. `total_without_file_ms` excludes separately timed file retrieval or rewriting; `total_with_file_ms` includes it. File timings are retained.
+Use `--pilot` for ten READ or UPDATE trials, or `--iterations 10` for INSERT. For a small test, set `D=3`.

@@ -1,2 +1,2 @@
-# Tested with Python 3.13.5. Use the original benchmark environment for timing comparisons.
+# Tested with Python 3.13.5.
 numpy==2.3.5

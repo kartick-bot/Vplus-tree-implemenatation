@@ -1,8 +1,4 @@
 
-# ===== KZG =====
-"""Standard, non-hiding KZG over the BLS12-381 scalar field.
-Public SRS only is stored. Local setup is for experiments, not a production ceremony.
-"""
 import hashlib
 import secrets
 from functools import lru_cache
@@ -247,11 +243,6 @@ class VPlusTree:
         self.root = newRoot
 
     def bulkLoad(self, sortedItems):
-        """
-        sortedItems: list of (key, value) tuples, already sorted
-        ascending and de-duplicated by key. Replaces the current tree
-        entirely.
-        """
         if not sortedItems:
             self.root = BuilderNode(self.order, is_leaf=True)
             return
@@ -527,7 +518,6 @@ def neighbors(store, loc, existing=False):
     return (left, right)
 
 class Overlay:
-    """Per-trial nodes only. The source store remains read-only."""
 
     def __init__(self, base, kzg, order):
         self.base, self.kzg, self.order = (base, kzg, order)
@@ -708,7 +698,6 @@ def source_records(path, meta):
 import gc
 
 def sampleSlotLayout(capacity, populatedCount, keyMax, rng):
-    """Random occupied indices + distinct sorted keys from [1, keyMax]."""
     while True:
         fullIndices = sorted(rng.sample(range(capacity), populatedCount))
         if fullIndices[-1] - fullIndices[0] + 1 > populatedCount:
@@ -719,7 +708,6 @@ def sampleSlotLayout(capacity, populatedCount, keyMax, rng):
     return (fullIndices, sorted(sampledKeys))
 
 def synthetic_records(meta, seed):
-    """Generate records and B+ topology from scratch."""
     import gc
     order = meta['order']
     depth = meta['depth']
@@ -927,7 +915,6 @@ class Position:
     index: int
 
 def VerifyProof(proof, trusted_root, kzg, width):
-    """Verify using proof, trusted root and public SRS only. No server state."""
     height, root = trusted_root
     require(len(proof.steps) == max(1, height) and len(proof.sides) == height, 'Wrong path length')
     route = []
@@ -1061,14 +1048,12 @@ def measure(fn, *args):
     return (result, (perf_counter_ns() - start) / 1000000.0)
 
 def SetupVPlus(order, public=None):
-    """Protocol 1: initialize public KZG parameters."""
     require(order >= 3, 'Invalid tree order')
     if public is None:
         public = KZG.SetupVPlus(order - 1)
     return (KZG(public), public)
 
 def ReadVPlus(store, root_id, trusted_root, key, kzg):
-    """Protocol 3: authenticated lookup."""
     width = store.order - 1
     loc, search = measure(SearchPath, store, root_id, key)
     if loc[3]:
@@ -1106,16 +1091,12 @@ def _MutateVPlus(store, root_id, trusted_root, key, value, label, kzg, insert):
     return result
 
 def InsertVPlus(store, root_id, trusted_root, key, value, label, kzg):
-    """Protocol 2: verify absence and insert."""
     return _MutateVPlus(store, root_id, trusted_root, key, value, label, kzg, insert=True)
 
 def UpdateVPlus(store, root_id, trusted_root, key, value, label, kzg):
-    """Protocol 4: verify membership and update."""
     return _MutateVPlus(store, root_id, trusted_root, key, value, label, kzg, insert=False)
 
 
-# ===== SNAPSHOT =====
-"""Height-constrained V+ snapshot construction."""
 from pathlib import Path
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
@@ -1645,8 +1626,6 @@ def RunExperiment(operation, args):
                     pre = result["pre"]
                     post = result["post"]
 
-                    # Measure the original streaming
-                    # JSONL rewrite independently.
 
                     start = perf_counter_ns()
 

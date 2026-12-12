@@ -1,4 +1,3 @@
-"""Shared immutable Merkle snapshot and proof utilities for READ/UPDATE."""
 import argparse
 from array import array
 import csv
@@ -42,12 +41,10 @@ def source_checks():
 
 
 def snapshot_checks(folder):
-    # Hash every original regular file, not just the pickle metadata.
     return {p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()}
 
 
 def check_tree(tree, jsonl, *, label='baseline'):
-    """Untimed complete audit: strict order, records, NULL slots and every hash."""
     previous_key = previous_index = -1
     rank = 0
     current = tree.record(0) if len(tree) else None
@@ -123,7 +120,6 @@ def verify_member(proof, key, line, root, tree):
 
 
 def ordering_proof(tree, member, left, right=None):
-    """Authenticate the immediate predecessor and intervening empty slots."""
     index = member[0]
     return {
         'predecessor': old.leafProof(tree, *left) if left else None,
@@ -132,7 +128,6 @@ def ordering_proof(tree, member, left, right=None):
 
 
 def verify_ordering(proof, verified_member, key, root, tree):
-    """The caller must first verify target membership against the same root."""
     left = proof['predecessor']
     index = verified_member['index']
     start = left['index'] + 1 if left else 0
@@ -198,7 +193,6 @@ TOTAL_FIELDS = [f'total_{kind}_file_{unit}' for kind in ('without', 'with') for 
 
 
 def file_totals(row, timings, total_name, exclude_sampling=False):
-    """Component sums; file I/O remains measured, not in computational total."""
     complete_times(row, timings, total_name)
     file_ns = sum(row.get(k + '_ns', 0) or 0 for k in ('file_read', 'file_update'))
     sampling = (row.get('key_sampling_ns', 0) or 0) if exclude_sampling else 0
@@ -210,7 +204,6 @@ def file_totals(row, timings, total_name, exclude_sampling=False):
 
 
 class RecordFile:
-    """Build a compact rank-to-byte-offset index once, outside trial timings."""
     def __init__(self, source, count, resources):
         self.handle = resources.enter_context(source.open('rb'))
         self.offsets = array('Q')

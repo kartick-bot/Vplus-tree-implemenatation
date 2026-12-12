@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Verkle tree INSERT operations."""
 
 import json
 import os
@@ -87,8 +86,6 @@ def local_post(vk, layout, states, levels, key, target, ctx, pred):
     return vk.build_predecessor_bundle(layout, states, levels, target, pred, ctx)
 
 def stream_insert(vk, source, plan, key, original, dest):
-    # Preserve all unchanged record bytes. Rewrite changed physical-index
-    # state strings for shifted records, then insert the new state at rank.
     rank = plan['rank']; count = len(source['keys']); n=0
     shifted = {old:new for old,new,k in plan['shifts']}
     new_line = (json.dumps(vk.state_line(key,plan['target']),ensure_ascii=False)+'\n').encode('utf-8')
@@ -110,15 +107,6 @@ def stream_insert(vk, source, plan, key, original, dest):
 
 
 def insert_once(source, key, ctx, scratch, *, measure_file=True):
-    """
-    Perform one independent INSERT against an immutable baseline.
-
-    scratch must be a new, empty working directory outside
-    the original snapshot.
-
-    Returns the updated layout, commitments, proofs, root,
-    and individually measured operation times.
-    """
 
     scratch = Path(scratch).resolve()
     baseline = Path(source["source"]).resolve()
@@ -136,7 +124,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
     old_root = source["root"]
     check(1 <= key <= vk.KEY_MAX, "Query outside key universe")
 
-    # 1. Search and insertion planning.
 
     plan_timing = {}
 
@@ -155,7 +142,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
         planning_total_ms - search_ms,
     )
 
-    # 2. Pre-insertion non-membership proof.
 
     pre, pre_compute_ms = timed(
         vk.build_nonmembership,
@@ -181,7 +167,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
 
     if not expanded:
 
-        # 3. Modify affected physical slots only.
 
         (layout, states, touched), layout_ms = timed(
             local_layout,
@@ -191,7 +176,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
             vk,
         )
 
-        # 4. Locate the immutable source JSONL; optional file work occurs after core timing.
 
         cfg = (
             f'{vk.FANOUT}_'
@@ -200,7 +184,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
 
         original = baseline / f"leaf_values_{cfg}.jsonl"
 
-        # 5. Recompute affected commitments only.
 
         (levels, new_root, affected), commitment_ms = timed(
             local_commitments,
@@ -213,7 +196,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
 
         target = plan["target"]
 
-        # 6. Localized membership and ordering proofs.
 
         post, post_compute_ms = timed(
             local_post,
@@ -229,7 +211,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
 
     else:
 
-        # Genuine expansion retains necessary reconstruction.
 
         result, layout_ms = timed(
             vk.apply_insert,
@@ -264,7 +245,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
             ctx,
         )
 
-    # 7. Verify post-insertion proofs using real pairings.
 
     post_counts, post_verify_ms = timed(
         vk.verify_post_proofs,
@@ -281,7 +261,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
         else:
             _, file_update_ms = timed(stream_insert, vk, source, plan, key, original, scratch / "leaf_values.jsonl")
 
-    # Correctness checks outside operation timers.
 
     audit_start = perf_counter_ns()
 
@@ -399,7 +378,6 @@ def insert_once(source, key, ctx, scratch, *, measure_file=True):
 
 
 def verify_baseline(source):
-    """Verify persisted baseline integrity outside operation timers."""
 
     for name, expected in source["source_hashes"].items():
 
@@ -477,8 +455,6 @@ def main():
 
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    # Load and validate the original snapshot.
-    # Startup work is outside operation timers.
 
     source = vk.load_source(baseline, full_audit=not args.skip_full_audit)
     vk.check_snapshot_manifest(source, args.snapshot_manifest)
@@ -536,8 +512,6 @@ def main():
             selected.add(key)
             return key
 
-    # Reconstruct preceding random selections for
-    # independent parallel worker partitions.
 
     for _ in range(args.run_start - 1):
         sample_key()
@@ -551,7 +525,7 @@ def main():
     print("Trials:", args.runs)
     print("Starting trial:", args.run_start)
 
-    gc.disable()  # matched computational replay policy; process exits after trials
+    gc.disable()
     with output.open("x", newline="") as f:
 
         writer = None

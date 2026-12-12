@@ -1,4 +1,3 @@
-"""Shared Verkle tree and KZG functions."""
 
 from pathlib import Path
 
@@ -53,7 +52,6 @@ def configure_tree(fanout):
     FANOUT = fanout
 
 def configure_key_universe(capacity):
-    """Use the capacity-dependent universe of the production snapshots."""
     global KEY_MAX
 
     if capacity < 1:
@@ -62,7 +60,6 @@ def configure_key_universe(capacity):
     KEY_MAX = 1 << capacity.bit_length()
 
 def record_to_field(key, state):
-    # Identical occupied-record encoding to the validated leaf script.
     if not 1 <= key <= KEY_MAX:
         raise ValueError("Key outside configured universe")
     payload = key.to_bytes(KEY_BYTES, "big") + state.encode("utf-8")
@@ -111,7 +108,6 @@ def interpolate(xs, ys):
     return coefficients
 
 def digest(path):
-    """Streaming SHA-256, preserving digest values without loading entire files."""
     h = hashlib.sha256()
     with Path(path).open("rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
@@ -191,7 +187,6 @@ def values_from_layout(layout, states):
     ]
 
 def validate_levels(layout, states, levels, srs, root):
-    """Check every polynomial, every child link, and ordered non-polynomial root."""
     capacity, depth = layout["capacity"], layout["depth"]
     assert len(levels) == depth - 1
     expected_values = values_from_layout(layout, states)
@@ -229,7 +224,6 @@ def validate_levels(layout, states, levels, srs, root):
 
 def load_dense_source(path):
     path = path.resolve()
-    # Infer fanout/depth from the snapshot's own metadata, not from its name.
     candidates = list(path.glob("leaf_layout_*_*.json"))
     if len(candidates) != 1:
         raise ValueError(f"Expected exactly one leaf_layout_<fanout>_<depth>.json in {path}; found {len(candidates)}")
@@ -257,7 +251,6 @@ def load_dense_source(path):
 
     if depth < 2 or int(layout["capacity"]) != FANOUT ** depth:
         raise ValueError("Invalid input depth or capacity")
-    # Preserve 80%-occupied initial snapshots, allowing integer rounding.
     occupancy = int(layout["occupied_count"])
     capacity = int(layout["capacity"])
     if abs(occupancy - capacity * 0.8) > 1.0:
@@ -330,8 +323,6 @@ def load_disk_source(path, *, full_audit=True):
     if len(tree["levels"]) != depth-1:
         raise AssertionError("Incorrect number of persisted levels")
     print(f"LOADING DISK BASELINE: {path}; {capacity:,} slots", flush=True)
-    # Fingerprint every regular file before loading; original benchmark checks
-    # these exact fingerprints again after the last trial. No source writes.
     hashes = {p.name: digest(p) for p in sorted(path.iterdir()) if p.is_file()}
     layout = loads_json(path / f"leaf_layout_{suffix}.json")
     states = load_states(path / f"leaf_values_{suffix}.jsonl")
@@ -388,7 +379,7 @@ def load_disk_source(path, *, full_audit=True):
                 raw = nf.read(size)
                 if len(raw) != size:
                     raise AssertionError("Truncated node record")
-                node = pickle.loads(raw)  # trusted local snapshots only
+                node = pickle.loads(raw)
                 if node["commitment"] != cf.read(48):
                     raise AssertionError("Node/commitment file mismatch")
                 nodes.append(node)
@@ -426,7 +417,6 @@ def binary_search_trace(keys, new_key):
     return lo, comparisons
 
 def plan_insert(source, new_key, *, timing=None):
-    """Determine physical insertion and shifts BEFORE mutating any slots."""
     slots = source["layout"]["slots"]
     occupied = source["occupied"]
     keys = source["keys"]
@@ -438,8 +428,6 @@ def plan_insert(source, new_key, *, timing=None):
     prev_index = occupied[rank - 1][0] if rank else -1
     succ_index = occupied[rank][0] if rank < len(occupied) else len(slots)
 
-    # If a hole is already between the strict predecessor and successor,
-    # insertion into that hole is valid, with no shifts.
     gap = next((i for i in range(prev_index + 1, succ_index) if slots[i] == 0), None)
     if gap is not None:
         return {"rank": rank, "comparisons": comparisons, "prev": prev_index,
@@ -447,7 +435,6 @@ def plan_insert(source, new_key, *, timing=None):
                 "hole": gap, "shifts": [], "expand": False,
                 "cause": "empty position exists between predecessor and successor"}
 
-    # If there is no gap, insert at successor and shift records to the right.
     target = succ_index
     hole = next((i for i in range(target, len(slots)) if slots[i] == 0), None)
     if hole is None:
@@ -490,7 +477,6 @@ def slots_to_layout_and_states(slots, depth, seed, source_name):
     return layout, states
 
 def apply_insert(source, new_key, plan):
-    """Return updated data and impacted physical indices (no mutation of input)."""
     original_keys = [s["key"] if s != 0 else None for s in source["layout"]["slots"]]
     changes = set()
     old_depth = source["layout"]["depth"]
@@ -507,10 +493,8 @@ def apply_insert(source, new_key, plan):
         changes.add(target)
         layout, states = slots_to_layout_and_states(result, old_depth, source["layout"].get("seed"), source["source"].name)
         assert [s["key"] for s in layout["slots"] if s != 0] == sorted(source["keys"] + [new_key])
-        # State strings embed physical indices: every shifted record changes its state/hash.
         return layout, states, changes, False
 
-    # Overflow under right-shift-only policy: build a tree of depth + 1 without data loss.
     new_depth = old_depth + 1
     new_capacity = FANOUT ** new_depth
     ordered_keys = sorted(source["keys"] + [new_key])
@@ -638,7 +622,6 @@ def scalar(n):
     return Scalar(int(n) % R)
 
 def quotient_for_opening(coeffs, z, expected_y):
-    """Synthetic division: f(X)-f(z) = (X-z)q(X)."""
     if len(coeffs) != FANOUT:
         raise ValueError("Incorrect polynomial coefficient count for configured fanout")
     z = int(z) % R
@@ -649,7 +632,6 @@ def quotient_for_opening(coeffs, z, expected_y):
     remainder = (int(coeffs[0]) + z * q[0]) % R
     if remainder != expected_y % R or evaluate(coeffs, z) != remainder:
         raise AssertionError("Invalid synthetic division remainder")
-    # Independently check polynomial identity coefficient by coefficient.
     result = [0] * len(coeffs)
     for j, qj in enumerate(q):
         result[j] = (result[j] - z * qj) % R
@@ -668,7 +650,6 @@ def pairing_context(srs_g1_bytes, srs_g2_bytes):
         raise ValueError("Non-subgroup SRS element")
     if g1s[0] != G1Point() or g2s[0] != G2Point():
         raise ValueError("Unexpected SRS generators")
-    # Public verification that the powers in G1 and G2 correspond to one tau.
     for j in range(FANOUT - 1):
         if not GT.pairing_check([g1s[j + 1], -g1s[j]], [g2s[0], g2s[1]]):
             raise AssertionError(f"SRS power {j+1} is inconsistent with G2 tau")
@@ -681,7 +662,6 @@ def make_opening(node, x, y, ctx):
     if evaluate(node["coeffs"], x) != y:
         raise AssertionError("Node polynomial does not contain claimed value")
     q = quotient_for_opening(node["coeffs"], x, y)
-    # Quotient has degree < FANOUT-1 and uses the SAME public SRS.
     witness = G1Point.multiexp_unchecked(
         ctx["g1s"][:len(q)], [scalar(c) for c in q]
     ).to_compressed_bytes()
@@ -700,8 +680,6 @@ def verify_opening(step, x, y, ctx):
     witness = G1Point.from_compressed_bytes(w_raw)
     if not commitment.is_in_subgroup() or not witness.is_in_subgroup():
         raise AssertionError("Opening contains an invalid G1 subgroup point")
-    # e(C - y*G1, G2) == e(W, [tau]G2 - [x]G2)
-    # as a product-of-pairings identity (two pairings, one final exponentiation).
     left = commitment - G1Point() * scalar(y)
     right_g2 = ctx["tau_g2"] - ctx["g2"] * scalar(x)
     if not GT.pairing_check([left, -witness], [ctx["g2"], right_g2]):
@@ -739,7 +717,6 @@ def build_path(layout, states, levels, index, ctx, *, empty=False):
     return proof
 
 def verify_path(proof, public_root, ctx):
-    """Verify a complete authenticated path; uses ONLY proof and trusted root."""
     capacity = FANOUT ** int(public_root["depth"])
     index = proof["index"]
     if not isinstance(index, int) or not 0 <= index < capacity:
@@ -777,8 +754,6 @@ def case_for_boundary(pred_idx, succ_idx, capacity):
         return "1_BEFORE_FIRST_LEAF"
     if succ_idx is None:
         return "4_AFTER_LAST_LEAF"
-    # Each ROOT CHILD is a distinct subtree, spanning capacity/FANOUT slots.
-    # Do not confuse these with the 5-position leaf polynomial nodes.
     per_root_subtree = capacity // FANOUT
     if pred_idx // per_root_subtree == succ_idx // per_root_subtree:
         return "2_BETWEEN_LEAVES_SAME_SUBTREE"
@@ -851,8 +826,6 @@ def verify_nonmembership(proof, trusted_root, ctx):
         if item["type"] != "zero":
             raise AssertionError("Intervening slot must be proven empty")
         check_path(item)
-    # Proof establishes that key lies between adjacent occupied physical
-    # positions, with every gap slot authenticated as zero, or at a boundary.
     return counts
 
 def predecessor_index(layout, index):
@@ -950,12 +923,10 @@ def summarize_csv(path, fields):
 
 
 def benchmark_json_bytes(proof):
-    """Actual transmitted proof JSON bytes, not size of a Python dict."""
     return len(json.dumps(proof, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=False).encode("utf-8"))
 
 def write_trial_json(scratch, layout, states):
-    """Rewrite actual JSONL/JSON scratch files. Source is never overwritten."""
     with (scratch / "leaf_values.jsonl").open("w", encoding="utf-8") as f:
         for state in states:
             f.write(json.dumps(state, ensure_ascii=False) + "\n")
@@ -968,12 +939,6 @@ def write_trial_json(scratch, layout, states):
         os.fsync(f.fileno())
 
 def write_expansion_node_files(scratch, levels, root):
-    """Persist updated KZG nodes and trusted root to real scratch files.
-
-    Combined with the existing JSONL/layout scratch files, these fully
-    serialize the expanded tree. Files are overwritten each independent trial.
-    The immutable input snapshot is never modified.
-    """
     with (scratch / "expanded_nodes.pkl").open("wb") as f:
         pickle.dump(levels, f, protocol=pickle.HIGHEST_PROTOCOL)
         f.flush()
